@@ -1,0 +1,31 @@
+{
+  "name": "entreno",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App de entrenamiento (fuerza + timer) como PWA y APK de Android con Capacitor. Fase 1 MVP.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "serve": "npm run build && node scripts/serve.mjs www 8080",
+    "serve:src": "node scripts/serve.mjs src 8080",
+    "assets": "capacitor-assets generate --android --assetPath assets",
+    "sync": "npm run build && cap sync android",
+    "android": "npm run sync && cap open android",
+    "run:android": "npm run sync && cap run android",
+    "apk:debug": "npm run sync && node scripts/gradle.mjs assembleDebug",
+    "apk:release": "npm run sync && node scripts/gradle.mjs assembleRelease",
+    "aab:release": "npm run sync && node scripts/gradle.mjs bundleRelease"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "^9.0.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0"
+  }
+}

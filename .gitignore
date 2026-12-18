@@ -1,0 +1,16 @@
+node_modules/
+www/
+# Nunca subas el keystore ni sus contraseñas
+*.jks
+*.keystore
+keystore.properties
+android/keystore.properties
+android/app/release/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# Clave de DEBUG compartida (no es secreta) para que cada APK de debug
+# de GitHub Actions se pueda instalar encima del anterior.
+!ci/debug.keystore

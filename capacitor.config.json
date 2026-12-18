@@ -1,0 +1,9 @@
+{
+  "appId": "com.tuapp.entreno",
+  "appName": "Entreno",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {}
+}

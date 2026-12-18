@@ -1,0 +1,13 @@
+<!--
+  Pega esto dentro de <head> de index.html (es el ÚNICO cambio en index.html).
+  pwa.js va SIN defer y ANTES de timer/engine.js: así ve el AudioContext del timer.
+  Este archivo no se copia a www/ (no forma parte de la app).
+-->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<script src="pwa.js"></script>

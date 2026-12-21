@@ -1,43 +1,292 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f1115">
-  <title>Entreno</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <title>Entrenamiento Offline</title>
+  <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <h1 id="view-title">Inicio</h1>
-    <div id="topbar-extra" class="topbar-extra"></div>
+
+  <header>
+    <div class="logo">💪 Entrenamiento</div>
+    <nav class="tabs">
+      <button class="tab-btn active" data-view="calculator" title="Calculadora">🧮</button>
+      <button class="tab-btn" data-view="timer" title="Timer">⏱️</button>
+      <button class="tab-btn" data-view="history" title="Historial">📋</button>
+      <button class="tab-btn" data-view="settings" title="Ajustes">⚙️</button>
+    </nav>
   </header>
 
-  <main id="app" tabindex="-1" aria-live="polite"></main>
+  <main>
 
-  <nav class="tabbar" aria-label="Secciones">
-    <a href="#inicio" data-route="inicio">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
-      <span>Inicio</span>
-    </a>
-    <a href="#entrenar" data-route="entrenar">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h2V7h3v10H4v-3H2zm20 0h-2V7h-3v10h3v-3h2zM8 11h8v2H8z"/></svg>
-      <span>Entrenar</span>
-    </a>
-    <a href="#rutinas" data-route="rutinas">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h10v2H4z"/></svg>
-      <span>Rutinas</span>
-    </a>
-    <a href="#ajustes" data-route="ajustes">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 4.6.1-1.1-.1-1.1 2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.8 3h-3.9l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-1c.6.5 1.2.8 1.9 1.1l.4 2.6h3.9l.4-2.6c.7-.3 1.3-.6 1.9-1.1l2.4 1 2-3.4z"/></svg>
-      <span>Ajustes</span>
-    </a>
-  </nav>
+    <!-- ═══════════ CALCULADORA ═══════════ -->
+    <section id="view-calculator" class="view active">
 
-  <dialog id="modal"></dialog>
-  <div id="toast" role="status" aria-live="polite"></div>
+      <!-- Banner modo demo: solo visible si no hay sesiones y no se ocultó -->
+      <div id="demo-banner" class="demo-banner" hidden>
+        <div>
+          <strong>👋 Datos de ejemplo detectados</strong>
+          <p>Cambia tu peso corporal y tus PRs reales en Ajustes antes de entrenar.</p>
+        </div>
+        <div class="demo-banner-actions">
+          <button id="demo-go-settings" class="btn-mini">Configurar</button>
+          <button id="demo-dismiss" class="btn-mini ghost">Ocultar</button>
+        </div>
+      </div>
 
-  <!-- storage.js es la ÚNICA capa de datos y debe cargarse antes que app.js -->
+      <div class="card">
+        <h3 class="card-title">Calculadora de Cargas</h3>
+
+        <div class="form-group">
+          <label for="calc-exercise">Ejercicio</label>
+          <select id="calc-exercise" class="field"></select>
+        </div>
+
+        <div class="form-group">
+          <label>
+            PR actual (lastre si es BW+) &nbsp;·&nbsp;
+            <span id="calc-mode-badge" class="badge"></span>
+          </label>
+          <div class="inline-field">
+            <input id="calc-pr" type="number" min="0" step="0.5" class="field">
+            <span class="unit-tag" id="calc-unit">kg</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="calc-percent">Porcentaje de trabajo</label>
+          <input id="calc-percent" type="range" min="1" max="110" value="80" step="1" class="slider">
+          <div class="slider-value"><span id="calc-percent-val">80</span>%</div>
+          <div class="quick-btns">
+            <button type="button" data-pct="50">50</button>
+            <button type="button" data-pct="60">60</button>
+            <button type="button" data-pct="70">70</button>
+            <button type="button" data-pct="75">75</button>
+            <button type="button" data-pct="80">80</button>
+            <button type="button" data-pct="85">85</button>
+            <button type="button" data-pct="90">90</button>
+            <button type="button" data-pct="95">95</button>
+            <button type="button" data-pct="100">100</button>
+          </div>
+        </div>
+
+        <div class="result-card" id="calc-result">
+          <div class="result-row">
+            <span class="result-label">Carga a usar</span>
+            <span class="result-value" id="calc-result-external">—</span>
+          </div>
+          <div class="result-detail" id="calc-result-detail"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="calc-reps">Reps (para guardar)</label>
+          <input id="calc-reps" type="number" min="1" max="100" value="5" class="field">
+        </div>
+
+        <button id="calc-save" class="btn primary">💾 Guardar como sesión</button>
+      </div>
+    </section>
+
+    <!-- ═══════════ TIMER ═══════════ -->
+    <section id="view-timer" class="view">
+
+      <div id="timer-config-section">
+        <div class="card">
+          <h3 class="card-title">Configurar Timer</h3>
+
+          <div class="form-group">
+            <label>Preparación (seg)</label>
+            <select id="t-prep" class="field time-select"></select>
+          </div>
+
+          <div class="form-group">
+            <label>Trabajo por repetición</label>
+            <div class="time-row">
+              <select id="t-work-m" class="field time-select"></select>
+              <span class="time-sep">min</span>
+              <select id="t-work-s" class="field time-select"></select>
+              <span class="time-sep">seg</span>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Descanso entre repeticiones</label>
+            <div class="time-row">
+              <select id="t-rest-m" class="field time-select"></select>
+              <span class="time-sep">min</span>
+              <select id="t-rest-s" class="field time-select"></select>
+              <span class="time-sep">seg</span>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Repeticiones por ronda</label>
+            <input id="t-reps" type="number" min="1" max="100" value="8" class="field">
+          </div>
+
+          <div class="form-group">
+            <label>Rondas totales</label>
+            <input id="t-rounds" type="number" min="1" max="50" value="1" class="field">
+          </div>
+
+          <div class="form-group">
+            <label>Descanso entre rondas</label>
+            <div class="time-row">
+              <select id="t-rround-m" class="field time-select"></select>
+              <span class="time-sep">min</span>
+              <select id="t-rround-s" class="field time-select"></select>
+              <span class="time-sep">seg</span>
+            </div>
+          </div>
+
+          <div class="timer-summary" id="t-summary">Duración total: —</div>
+
+          <button id="t-start" class="btn primary">▶ Iniciar Timer</button>
+        </div>
+      </div>
+
+      <div id="timer-display-section" hidden>
+        <div id="timer-container" class="timer-container bg-idle">
+          <div id="t-status" class="timer-status">Listo</div>
+
+          <div class="timer-display-box">
+            <span id="t-display-main" class="timer-display-main">00:00</span>
+            <span id="t-display-ms" class="timer-display-ms">.00</span>
+          </div>
+
+          <div class="timer-right-panel">
+            <div id="t-meta" class="timer-meta">Ronda — / — · Rep — / —</div>
+            <div class="controls">
+              <button id="t-toggle" class="btn-control">Iniciar</button>
+              <button id="t-reset" class="btn-control">Reiniciar</button>
+              <button id="t-back" class="btn-control ghost">Configurar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════ HISTORIAL ═══════════ -->
+    <section id="view-history" class="view">
+      <div class="card">
+        <h3 class="card-title">Historial de Sesiones</h3>
+
+        <div class="filter-row">
+          <button class="filter-btn active" data-filter="all">Todas</button>
+          <button class="filter-btn" data-filter="strength">Fuerza</button>
+          <button class="filter-btn" data-filter="timer">Timer</button>
+        </div>
+
+        <div id="history-list"></div>
+      </div>
+    </section>
+
+    <!-- ═══════════ AJUSTES ═══════════ -->
+    <section id="view-settings" class="view">
+
+      <div class="card">
+        <h3 class="card-title">Mi Perfil</h3>
+        <div class="setting-item">
+          <label for="s-bodyweight">Peso corporal</label>
+          <div class="inline-field">
+            <input type="number" id="s-bodyweight" min="20" step="0.5" class="field field-sm">
+            <span class="unit-tag">kg</span>
+          </div>
+        </div>
+        <div class="setting-item">
+          <label for="s-unit">Unidad principal</label>
+          <select id="s-unit" class="field field-sm">
+            <option value="kg">kg</option>
+            <option value="lb">lb</option>
+          </select>
+        </div>
+        <p class="hint">El peso corporal se usa en ejercicios de tipo <strong>BW + lastre</strong> (dominadas, fondos, etc.).</p>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Ejercicios y PRs</h3>
+        <p class="hint" style="text-align:left;margin-bottom:10px">
+          Edita aquí tus PRs reales o pulsa “Poner PRs en 0” para borrar los valores demo.
+        </p>
+
+        <div id="settings-exercises"></div>
+
+        <div class="new-exercise-box">
+          <h4 class="sub-title">➕ Añadir ejercicio</h4>
+          <div class="form-group">
+            <input type="text" id="new-ex-name" class="field" placeholder="Nombre (ej. Press Militar)" maxlength="60">
+          </div>
+          <div class="form-group">
+            <select id="new-ex-mode" class="field">
+              <option value="absolute">Peso absoluto (barra/máquina)</option>
+              <option value="bodyweight_plus">Peso corporal + lastre (BW+)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>PR inicial</label>
+            <div class="inline-field">
+              <input type="number" id="new-ex-pr" class="field" value="0" min="0" step="0.5">
+              <span class="unit-tag">kg</span>
+            </div>
+          </div>
+          <button id="s-add-exercise" class="btn secondary">Añadir ejercicio</button>
+        </div>
+
+        <button id="s-zero-prs" class="btn secondary" style="margin-top:12px">
+          🧹 Poner todos los PRs en 0
+        </button>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Ajustes del Timer</h3>
+
+        <div class="setting-item">
+          <label for="s-show-ms">Mostrar milisegundos (timer)</label>
+          <input type="checkbox" id="s-show-ms" class="toggle">
+        </div>
+
+        <div class="setting-item">
+          <label for="s-seconds-selector">Selector de segundos</label>
+          <select id="s-seconds-selector" class="field field-sm">
+            <option value="full">0–59 (todos)</option>
+            <option value="steps5">Pasos de 5s</option>
+          </select>
+        </div>
+
+        <div class="setting-item">
+          <label for="s-force-landscape">Forzar layout horizontal (timer)</label>
+          <input type="checkbox" id="s-force-landscape" class="toggle">
+        </div>
+
+        <div class="setting-item">
+          <label for="s-rounding">Redondeo (incremento de discos)</label>
+          <select id="s-rounding" class="field field-sm">
+            <option value="0.5">0.5 kg</option>
+            <option value="1">1 kg</option>
+            <option value="2.5">2.5 kg</option>
+            <option value="5">5 kg</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Respaldo</h3>
+        <button id="s-export" class="btn secondary">⬇ Exportar JSON</button>
+        <button id="s-import-btn" class="btn secondary">⬆ Importar JSON</button>
+        <input type="file" id="s-import-file" accept="application/json" hidden>
+        <button id="s-reset" class="btn danger">🗑️ Borrar todo</button>
+        <p class="hint" id="s-lastupdated"></p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Contenedor reservado para futuros anuncios (oculto en MVP) -->
+  <div id="ad-banner" hidden></div>
+
   <script src="storage.js"></script>
   <script src="app.js"></script>
 </body>

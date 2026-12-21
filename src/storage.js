@@ -98,6 +98,7 @@
       { id: 'ex_deadlift',  name: 'Peso Muerto',         loadMode: 'absolute',        pr: 140, prDate: null, unit: 'kg' },
       { id: 'ex_hipthrust', name: 'Hip Thrust',          loadMode: 'absolute',        pr: 120, prDate: null, unit: 'kg' },
       { id: 'ex_pullup',    name: 'Dominadas Lastradas', loadMode: 'bodyweight_plus', pr: 20,  prDate: null, unit: 'kg' }
+      { id: 'ex_pullup',    name: 'Colgados con Peso', loadMode: 'bodyweight_plus', pr: 20,  prDate: null, unit: 'kg' }
     ];
   }
 

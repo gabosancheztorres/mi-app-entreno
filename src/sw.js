@@ -1,5 +1,5 @@
 // Service Worker — network-first para desarrollo, con fallback offline
-const CACHE = 'entrenamiento-v2';
+const CACHE = 'entrenamiento-v3';
 const ASSETS = [
   './',
   './index.html',

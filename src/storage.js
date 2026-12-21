@@ -14,18 +14,6 @@
  *     + Validación: validateSet, validateTimerConfig, validateExercise,
  *                   validateBlock, validateRoutine
  *   · Preparado para Fase 2/3 (Firebase, Strava) pero SIN implementarlos.
- *
- * CAMBIOS respecto a la versión base:
- *   · importJSON: migra y rellena defaults ANTES de validar.
- *   · getState: si el JSON guardado está corrupto, guarda una copia en
- *     `app_state_v1__corrupt_<ISO>` antes de restablecer.
- *   · saveState: ya no modifica el objeto recibido.
- *   · Eventos: saveState no falla en Node (sin dispatchEvent); subscribe
- *     usa una lista interna y además se emite el evento DOM si existe.
- *   · Rutinas mixtas (bloques de fuerza y de timer) con CRUD y validación;
- *     validateState valida rutinas y sus referencias a ejercicios.
- *   · Al leer/importar, las sesiones sin `sync` (o incompleto) se rellenan.
- *   · addSession valida timerConfig si se pasa.
  */
 (function (global) {
   'use strict';
@@ -50,8 +38,6 @@
 
   function nowISO() { return new Date().toISOString(); }
 
-  // Nota: el estado sólo contiene primitivos/arrays/objetos planos
-  // (fechas siempre como ISO string), por lo que JSON clone es seguro.
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
 
   // ───────────────────────────────────────────────────────────
@@ -97,8 +83,8 @@
       { id: 'ex_bench',     name: 'Press Banca',         loadMode: 'absolute',        pr: 80,  prDate: null, unit: 'kg' },
       { id: 'ex_deadlift',  name: 'Peso Muerto',         loadMode: 'absolute',        pr: 140, prDate: null, unit: 'kg' },
       { id: 'ex_hipthrust', name: 'Hip Thrust',          loadMode: 'absolute',        pr: 120, prDate: null, unit: 'kg' },
-      { id: 'ex_pullup',    name: 'Dominadas Lastradas', loadMode: 'bodyweight_plus', pr: 20,  prDate: null, unit: 'kg' }
-      { id: 'ex_pullup',    name: 'Colgados con Peso', loadMode: 'bodyweight_plus', pr: 20,  prDate: null, unit: 'kg' }
+      { id: 'ex_pullup',    name: 'Dominadas Lastradas', loadMode: 'bodyweight_plus', pr: 20,  prDate: null, unit: 'kg' },
+      { id: 'ex_colgados',  name: 'Colgados con Peso',   loadMode: 'bodyweight_plus', pr: 20,  prDate: null, unit: 'kg' }
     ];
   }
 
@@ -174,18 +160,14 @@
 
   function migrate(state) {
     if (!state || typeof state !== 'object') return state;
-    // Ejemplo futuro:
-    // if (state.schemaVersion === 0) { /* transformar */ state.schemaVersion = 1; }
     if (state.schemaVersion !== SCHEMA_VERSION) {
       console.warn(`[storage] schemaVersion ${state.schemaVersion} ≠ ${SCHEMA_VERSION}. Se asume compatible.`);
     }
     return state;
   }
 
-  /**
-   * Rellena claves de primer nivel faltantes con valores por defecto
-   * (por si viene de un backup viejo o incompleto). Muta y devuelve `state`.
-   */
+  function isPlainObject(o) { return !!o && typeof o === 'object' && !Array.isArray(o); }
+
   function fillDefaults(state) {
     const def = createDefaultState();
     if (!state.userProfile || typeof state.userProfile !== 'object') state.userProfile = def.userProfile;
@@ -194,7 +176,6 @@
     if (!Array.isArray(state.routines))  state.routines  = def.routines;
     if (!Array.isArray(state.sessions))  state.sessions  = def.sessions;
     if (typeof state.schemaVersion !== 'number') state.schemaVersion = SCHEMA_VERSION;
-    // Sesiones antiguas sin `sync` (o con claves faltantes).
     state.sessions.forEach(ses => {
       if (ses && typeof ses === 'object') {
         ses.sync = Object.assign({}, SYNC_DEFAULTS, isPlainObject(ses.sync) ? ses.sync : {});
@@ -203,13 +184,12 @@
     return state;
   }
 
-  /** migrate → fillDefaults. Usado tanto al leer como al importar. */
   function normalize(state) {
     return fillDefaults(migrate(state));
   }
 
   // ───────────────────────────────────────────────────────────
-  // localStorage con fallback en memoria (modo privado / cuota)
+  // localStorage con fallback en memoria
   // ───────────────────────────────────────────────────────────
 
   let _memoryFallback = null;
@@ -242,19 +222,12 @@
     global.localStorage.setItem(STORAGE_KEY, jsonString);
   }
 
-  /**
-   * Guarda una copia del contenido crudo corrupto antes de sobrescribirlo,
-   * en una clave aparte: `app_state_v1__corrupt_<ISO>`.
-   * Nunca lanza: si no se puede guardar (cuota, sin localStorage) sólo avisa.
-   * @returns {string|null} clave usada, o null si no se pudo guardar.
-   */
   function backupCorruptRaw(raw) {
     try {
       if (!localStorageAvailable()) {
         console.warn('[storage] Sin localStorage: no se pudo respaldar el JSON corrupto.');
         return null;
       }
-      // Evita sobrescribir una copia anterior con el mismo timestamp.
       const base = STORAGE_KEY + '__corrupt_' + nowISO();
       let key = base;
       for (let n = 1; global.localStorage.getItem(key) !== null; n++) key = base + '_' + n;
@@ -270,9 +243,6 @@
   // Lectura / Escritura principal
   // ───────────────────────────────────────────────────────────
 
-  /**
-   * Devuelve una COPIA profunda del estado actual (nunca la referencia interna).
-   */
   function getState() {
     const raw = readRaw();
 
@@ -290,8 +260,6 @@
       console.error('[storage] JSON corrupto.', e);
     }
 
-    // JSON ilegible o que no es un objeto (p. ej. "null", "42"):
-    // respaldar el contenido original y reiniciar.
     if (!state || typeof state !== 'object' || Array.isArray(state)) {
       const backupKey = backupCorruptRaw(raw);
       console.error('[storage] Reiniciando estado por defecto. Copia del original en: ' + (backupKey || '(no disponible)'));
@@ -300,23 +268,15 @@
       return clone(state);
     }
 
-    // Relleno defensivo de claves faltantes (por si un backup viejo)
     state = normalize(state);
-
     return clone(state);
   }
 
-  /**
-   * Persiste el estado completo. Valida antes de guardar.
-   * Actualiza `lastUpdated` automáticamente y emite `app:state-changed`.
-   * @throws Error si la validación falla o si localStorage lanza (cuota).
-   */
   function saveState(newState) {
     const check = validateState(newState);
     if (!check.ok) {
       throw new Error('[storage] saveState rechazado: ' + check.errors.join('; '));
     }
-    // Trabajamos sobre una copia: el objeto recibido no se modifica.
     const toSave = clone(newState);
     toSave.lastUpdated = nowISO();
     writeRaw(JSON.stringify(toSave));
@@ -340,21 +300,6 @@
     };
   }
 
-  /**
-   * Añade una sesión completada (fuerza o timer).
-   * Este módulo completa: id, date, sync y sanitiza snapshots.
-   *
-   * @param {Object} session
-   * @param {'strength'|'timer'} session.type
-   * @param {string}  [session.routineId]
-   * @param {string}  [session.routineName]   — snapshot del nombre
-   * @param {Array}   [session.exercises]     — snapshots: {exerciseId, exerciseName, loadMode, prUsed, bodyWeightUsed, sets[]}
-   * @param {Object}  [session.timerConfig]   — {prepSec, workSec, restSec, reps, rounds, restBetweenRoundsSec}
-   * @param {number}  [session.durationSec]
-   * @param {string}  [session.notes]
-   * @param {'calculator'|'timer'|'manual'} [session.source]
-   * @returns {Object} sesión creada (con id)
-   */
   function addSession(session) {
     if (!session || typeof session !== 'object') throw new Error('[storage] addSession: sesión inválida');
     if (!session.type) throw new Error('[storage] addSession: falta type');
@@ -380,22 +325,14 @@
                       : [],
       timerConfig:  timerConfig,
       notes:        session.notes || '',
-      // Preparado para Fase 2/3 — nadie escribe aquí todavía.
       sync: Object.assign({}, SYNC_DEFAULTS)
     };
 
-    state.sessions.unshift(created); // más reciente primero
+    state.sessions.unshift(created);
     saveState(state);
     return clone(created);
   }
 
-  /**
-   * Actualiza el PR actual de un ejercicio y registra la fecha.
-   * @param {string} exerciseId
-   * @param {number} newPR    — kg (o lastre en bodyweight_plus), ≥ 0
-   * @param {string} [dateISO]
-   * @returns {Object} ejercicio actualizado
-   */
   function updatePR(exerciseId, newPR, dateISO) {
     if (!exerciseId) throw new Error('[storage] updatePR: falta exerciseId');
     if (typeof newPR !== 'number' || isNaN(newPR) || newPR < 0) {
@@ -410,10 +347,6 @@
     return clone(ex);
   }
 
-  /**
-   * Filtra y pagina sesiones.
-   * @param {Object} opts — { type?, exerciseId?, limit?, offset? }
-   */
   function getSessions(opts = {}) {
     const state = getState();
     let list = state.sessions.slice();
@@ -454,11 +387,9 @@
   }
 
   // ───────────────────────────────────────────────────────────
-  // Rutinas y ejercicios: validadores
-  // Devuelven { ok, errors[], value } — value ya normalizado.
+  // Validadores
   // ───────────────────────────────────────────────────────────
 
-  function isPlainObject(o) { return !!o && typeof o === 'object' && !Array.isArray(o); }
   function isNum(n) { return typeof n === 'number' && Number.isFinite(n); }
   function inRange(n, r) { return n >= r.min && n <= r.max; }
   function cleanName(name) { return typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : ''; }
@@ -473,13 +404,6 @@
     throw err;
   }
 
-  /**
-   * Set planificado de un bloque de fuerza:
-   *   { type: 'warmup'|'work', reps: 1–100, percent: 0–150, restSec: 0–3600 }
-   * `percent` es sobre la BASE del ejercicio (ver computeLoad):
-   *   · absolute        → % del PR
-   *   · bodyweight_plus → % de (PR de lastre + peso corporal)
-   */
   function validateSet(input, path = 'set') {
     if (!isPlainObject(input)) return { ok: false, errors: [`${path} no es un objeto`], value: null };
     const s = Object.assign({}, SET_DEFAULTS, input);
@@ -505,10 +429,6 @@
     return { ok: errors.length === 0, errors, value };
   }
 
-  /**
-   * TimerConfig: { prepSec, workSec, restSec, reps, rounds, restBetweenRoundsSec }
-   * Todos enteros. Rellena defaults e ignora claves desconocidas.
-   */
   function validateTimerConfig(input, path = 'timerConfig') {
     if (!isPlainObject(input)) return { ok: false, errors: [`${path} no es un objeto`], value: null };
     const c = Object.assign({}, TIMER_DEFAULTS, input);
@@ -522,18 +442,12 @@
     return { ok: errors.length === 0, errors, value };
   }
 
-  /** Duración total estimada de un timerConfig, en segundos. */
   function timerTotalSec(cfg) {
     const c = Object.assign({}, TIMER_DEFAULTS, cfg);
     const perRound = c.reps * c.workSec + (c.reps - 1) * c.restSec;
     return c.prepSec + c.rounds * perRound + (c.rounds - 1) * c.restBetweenRoundsSec;
   }
 
-  /**
-   * Exercise: { id, name (1–60, único), loadMode: 'absolute'|'bodyweight_plus',
-   *             pr ≥ 0, prDate: ISO|null, unit: 'kg'|'lb' }
-   * En bodyweight_plus, `pr` es el LASTRE máximo (sin contar el peso corporal).
-   */
   function validateExercise(input, state, selfId = null) {
     if (!isPlainObject(input)) return { ok: false, errors: ['ejercicio no es un objeto'], value: null };
     const errors = [];
@@ -553,11 +467,6 @@
     };
   }
 
-  /**
-   * Block de rutina (las rutinas pueden mezclar fuerza y timer, en orden):
-   *   { id: 'bk_…', kind: 'strength', exerciseId, sets: Set[] }
-   *   { id: 'bk_…', kind: 'timer',    label: string ≤60, timerConfig }
-   */
   function validateBlock(input, state, path = 'block') {
     if (!isPlainObject(input)) return { ok: false, errors: [`${path} no es un objeto`], value: null };
     const errors = [];
@@ -582,10 +491,6 @@
     return { ok: false, errors: [`${path}.kind debe ser ${BLOCK_KINDS.join('|')}`], value: null };
   }
 
-  /**
-   * Routine: { id: 'rt_…', name (1–60), notes (≤500), blocks: Block[] (≥1),
-   *            createdAt, updatedAt }
-   */
   function validateRoutine(input, state, path = 'routine') {
     if (!isPlainObject(input)) return { ok: false, errors: [`${path} no es un objeto`], value: null };
     const errors = [];
@@ -628,20 +533,6 @@
     return Math.round(n / step) * step;
   }
 
-  /**
-   * Calcula la carga de un set según el tipo de ejercicio.
-   *   absolute:        base = PR                       → external = % · PR
-   *   bodyweight_plus: base = PR (lastre) + peso corp.  → total = % · base,
-   *                                                       external = total − peso corp. (lastre)
-   * `external` (barra o lastre) se redondea a settings.rounding.
-   * Si en bodyweight_plus el lastre sale negativo, se hace con el propio
-   * peso: external = 0 y total = peso corporal.
-   *
-   * @param {string|Object} exerciseOrId
-   * @param {number} percent
-   * @param {Object} [state] — opcional, para no releer localStorage
-   * @returns {{loadMode, base, total, external, bodyWeight}}
-   */
   function computeLoad(exerciseOrId, percent, state) {
     const st = state || getState();
     const ex = typeof exerciseOrId === 'string' ? st.exercises.find(e => e.id === exerciseOrId) : exerciseOrId;
@@ -671,10 +562,6 @@
     return clone(getState().exercises);
   }
 
-  /**
-   * @param {{name, loadMode?, pr?, unit?}} data
-   * Defaults: loadMode 'absolute', pr 0, unit = userProfile.unit
-   */
   function createExercise(data) {
     const state = getState();
     const input = Object.assign(
@@ -702,12 +589,6 @@
     return clone(r.value);
   }
 
-  /**
-   * Borra un ejercicio. Si alguna rutina lo usa, falla salvo { force: true }:
-   * entonces quita sus bloques de fuerza de esas rutinas, y borra las rutinas
-   * que se queden sin bloques. Las sesiones pasadas no se tocan (guardan snapshot).
-   * @returns {{deleted, affectedRoutineIds, removedRoutineIds}}
-   */
   function deleteExercise(id, opts = {}) {
     const state = getState();
     const ex = state.exercises.find(e => e.id === id);
@@ -736,7 +617,6 @@
   // Rutinas: CRUD
   // ───────────────────────────────────────────────────────────
 
-  /** @param {{kind?: 'strength'|'timer'}} [opts] — filtra rutinas que contengan ese tipo de bloque */
   function listRoutines(opts = {}) {
     let list = getState().routines;
     if (opts.kind) list = list.filter(r => r.blocks.some(b => b.kind === opts.kind));
@@ -747,15 +627,6 @@
     return clone(getState().routines.find(r => r.id === id) || null);
   }
 
-  /**
-   * @param {{name, notes?, blocks}} data
-   * Ejemplo (mixta):
-   *   createRoutine({ name: 'Pierna + HIIT', blocks: [
-   *     { kind: 'strength', exerciseId: 'ex_squat',  sets: [{ reps: 5, percent: 80 }] },
-   *     { kind: 'strength', exerciseId: 'ex_pullup', sets: [{ reps: 5, percent: 85 }] },
-   *     { kind: 'timer', label: 'Tabata', timerConfig: { workSec: 20, restSec: 10, reps: 8 } }
-   *   ]})
-   */
   function createRoutine(data) {
     if (!isPlainObject(data)) fail('createRoutine', ['datos inválidos']);
     const state = getState();
@@ -768,7 +639,6 @@
     return clone(r.value);
   }
 
-  /** Patch parcial: name, notes, blocks. `blocks` se reemplaza entero. */
   function updateRoutine(id, patch) {
     if (!isPlainObject(patch)) fail('updateRoutine', ['patch inválido']);
     const state = getState();
@@ -782,7 +652,6 @@
     return clone(r.value);
   }
 
-  /** Borra la rutina. Las sesiones guardadas conservan routineId/routineName. */
   function deleteRoutine(id) {
     const state = getState();
     const rt = state.routines.find(r => r.id === id);
@@ -810,10 +679,6 @@
     return JSON.stringify(getState(), null, 2);
   }
 
-  /**
-   * Importa un respaldo. Valida, rellena defaults y reemplaza el estado.
-   * @returns {{ok:boolean, errors?:string[], state?:Object}}
-   */
   function importJSON(jsonString) {
     if (typeof jsonString !== 'string' || !jsonString.trim()) {
       return { ok: false, errors: ['JSON vacío'] };
@@ -828,9 +693,7 @@
       return { ok: false, errors: ['estado inválido'] };
     }
 
-    // Orden: migrar → rellenar defaults → validar → guardar.
     parsed = normalize(parsed);
-
     const check = validateState(parsed);
     if (!check.ok) return { ok: false, errors: check.errors };
 
@@ -850,22 +713,11 @@
   }
 
   // ───────────────────────────────────────────────────────────
-  // Suscripción a cambios (para refrescar UI)
+  // Suscripción a cambios
   // ───────────────────────────────────────────────────────────
 
-  /**
-   * Suscribe un callback a cualquier cambio de estado.
-   * @returns {Function} unsubscribe
-   */
   const _listeners = new Set();
 
-  /**
-   * Notifica un cambio. Los suscriptores de `subscribe` se llaman directamente
-   * (funciona en navegador y en Node). Además, si el entorno tiene
-   * dispatchEvent + CustomEvent (navegador), se emite `app:state-changed`
-   * en `window` para quien escuche con addEventListener.
-   * Un error en un suscriptor no impide guardar ni notificar a los demás.
-   */
   function emitChange(detail) {
     _listeners.forEach(cb => {
       try { cb(clone(detail)); }
@@ -880,11 +732,6 @@
     }
   }
 
-  /**
-   * Suscribe un callback a cualquier cambio de estado.
-   * @param {Function} callback — recibe `detail` ({ reason })
-   * @returns {Function} unsubscribe
-   */
   function subscribe(callback) {
     if (typeof callback !== 'function') throw new Error('[storage] subscribe: callback inválido');
     _listeners.add(callback);
@@ -945,7 +792,19 @@
     TIMER_DEFAULTS
   };
 
-  global.Storage = Storage;
+  // Exponer en ambos nombres para evitar conflictos con el Storage nativo del navegador
+  global.AppStorage = Storage;
+  try {
+    global.Storage = Storage;
+  } catch (_) {
+    try {
+      Object.defineProperty(global, 'Storage', {
+        value: Storage,
+        configurable: true,
+        writable: true
+      });
+    } catch (__) {}
+  }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Storage;
 

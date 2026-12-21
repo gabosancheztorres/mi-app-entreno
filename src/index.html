@@ -91,83 +91,86 @@
     </section>
 
     <!-- ═══════════ TIMER ═══════════ -->
-    <section id="view-timer" class="view">
+<section id="view-timer" class="view">
 
-      <div id="timer-config-section">
-        <div class="card">
-          <h3 class="card-title">Configurar Timer</h3>
+  <!-- Pantalla principal del timer (siempre visible) -->
+  <div id="timer-display-section">
+    <div id="timer-container" class="timer-container bg-prep">
+      <div id="t-status" class="timer-status">Preparación</div>
 
-          <div class="form-group">
-            <label>Preparación (seg)</label>
-            <select id="t-prep" class="field time-select"></select>
-          </div>
+      <div class="timer-display-box">
+        <span id="t-display-main" class="timer-display-main">00:00</span>
+        <span id="t-display-ms" class="timer-display-ms">.00</span>
+      </div>
 
-          <div class="form-group">
-            <label>Trabajo por repetición</label>
-            <div class="time-row">
-              <select id="t-work-m" class="field time-select"></select>
-              <span class="time-sep">min</span>
-              <select id="t-work-s" class="field time-select"></select>
-              <span class="time-sep">seg</span>
-            </div>
-          </div>
+      <div id="t-meta" class="timer-meta">Ronda: 1/1 | Rep: 1/8</div>
 
-          <div class="form-group">
-            <label>Descanso entre repeticiones</label>
-            <div class="time-row">
-              <select id="t-rest-m" class="field time-select"></select>
-              <span class="time-sep">min</span>
-              <select id="t-rest-s" class="field time-select"></select>
-              <span class="time-sep">seg</span>
-            </div>
-          </div>
+      <div class="controls">
+        <button id="t-toggle" class="btn-control">Iniciar</button>
+        <button id="t-reset" class="btn-control">Reiniciar</button>
+      </div>
 
-          <div class="form-group">
-            <label>Repeticiones por ronda</label>
-            <input id="t-reps" type="number" min="1" max="100" value="8" class="field">
-          </div>
+      <button id="t-config-toggle" class="btn-config-toggle">⚙️ Personalizar</button>
+    </div>
+  </div>
 
-          <div class="form-group">
-            <label>Rondas totales</label>
-            <input id="t-rounds" type="number" min="1" max="50" value="1" class="field">
-          </div>
+  <!-- Panel desplegable de configuración (oculto por defecto) -->
+  <div id="timer-config-section" hidden>
+    <div class="card">
+      <h3 class="card-title">Personalizar Timer</h3>
 
-          <div class="form-group">
-            <label>Descanso entre rondas</label>
-            <div class="time-row">
-              <select id="t-rround-m" class="field time-select"></select>
-              <span class="time-sep">min</span>
-              <select id="t-rround-s" class="field time-select"></select>
-              <span class="time-sep">seg</span>
-            </div>
-          </div>
+      <div class="form-group">
+        <label>Preparación (seg)</label>
+        <select id="t-prep" class="field time-select"></select>
+      </div>
 
-          <div class="timer-summary" id="t-summary">Duración total: —</div>
-
-          <button id="t-start" class="btn primary">▶ Iniciar Timer</button>
+      <div class="form-group">
+        <label>Trabajo por repetición</label>
+        <div class="time-row">
+          <select id="t-work-m" class="field time-select"></select>
+          <span class="time-sep">min</span>
+          <select id="t-work-s" class="field time-select"></select>
+          <span class="time-sep">seg</span>
         </div>
       </div>
 
-      <div id="timer-display-section" hidden>
-        <div id="timer-container" class="timer-container bg-idle">
-          <div id="t-status" class="timer-status">Listo</div>
-
-          <div class="timer-display-box">
-            <span id="t-display-main" class="timer-display-main">00:00</span>
-            <span id="t-display-ms" class="timer-display-ms">.00</span>
-          </div>
-
-          <div class="timer-right-panel">
-            <div id="t-meta" class="timer-meta">Ronda — / — · Rep — / —</div>
-            <div class="controls">
-              <button id="t-toggle" class="btn-control">Iniciar</button>
-              <button id="t-reset" class="btn-control">Reiniciar</button>
-              <button id="t-back" class="btn-control ghost">Configurar</button>
-            </div>
-          </div>
+      <div class="form-group">
+        <label>Descanso entre repeticiones</label>
+        <div class="time-row">
+          <select id="t-rest-m" class="field time-select"></select>
+          <span class="time-sep">min</span>
+          <select id="t-rest-s" class="field time-select"></select>
+          <span class="time-sep">seg</span>
         </div>
       </div>
-    </section>
+
+      <div class="form-group">
+        <label>Repeticiones por ronda</label>
+        <input id="t-reps" type="number" min="1" max="100" value="8" class="field">
+      </div>
+
+      <div class="form-group">
+        <label>Rondas totales</label>
+        <input id="t-rounds" type="number" min="1" max="50" value="1" class="field">
+      </div>
+
+      <div class="form-group">
+        <label>Descanso entre rondas</label>
+        <div class="time-row">
+          <select id="t-rround-m" class="field time-select"></select>
+          <span class="time-sep">min</span>
+          <select id="t-rround-s" class="field time-select"></select>
+          <span class="time-sep">seg</span>
+        </div>
+      </div>
+
+      <div class="timer-summary" id="t-summary">Duración total: —</div>
+
+      <button id="t-apply-config" class="btn primary">Aplicar y preparar</button>
+      <button id="t-close-config" class="btn secondary" style="margin-top:6px">Cerrar</button>
+    </div>
+  </div>
+</section>
 
     <!-- ═══════════ HISTORIAL ═══════════ -->
     <section id="view-history" class="view">

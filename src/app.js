@@ -1,9 +1,10 @@
 /**
- * app.js — Router + Vistas + Editor de PRs
- * Toda lectura/escritura pasa por window.Storage.
+ * app.js v2 — Timer en una sola pantalla + config desplegable + editor de PRs
  */
 (function () {
   'use strict';
+
+  console.log('%c[MVP] app.js v2 cargado', 'color:#10b981;font-weight:700');
 
   if (!window.Storage) {
     document.body.innerHTML = '<p style="padding:24px;color:#f88">Error: storage.js no cargado.</p>';
@@ -13,7 +14,8 @@
   const UI = {
     view: 'calculator',
     calc: { exerciseId: null, percent: 80 },
-    history: { filter: 'all' }
+    history: { filter: 'all' },
+    timerConfigOpen: false
   };
 
   const $ = (id) => document.getElementById(id);
@@ -58,18 +60,18 @@
     if (tabEl) tabEl.classList.add('active');
 
     if (view === 'calculator') renderCalculator();
-    if (view === 'timer')      renderTimerConfig();
+    if (view === 'timer')      renderTimerView();
     if (view === 'history')    renderHistory();
     if (view === 'settings')   renderSettings();
   }
 
   // ═══════════════════════════════════════════════════════════
-  // VISTA: CALCULADORA
+  // CALCULADORA
   // ═══════════════════════════════════════════════════════════
   function renderDemoBanner() {
-    const st = Storage.getState();
     const banner = $('demo-banner');
     if (!banner) return;
+    const st = Storage.getState();
     const dismissed = st.settings && st.settings.hideDemoBanner;
     const hasSessions = st.sessions.length > 0;
     banner.hidden = !!(dismissed || hasSessions);
@@ -78,6 +80,7 @@
   function renderCalculator() {
     const state = Storage.getState();
     const select = $('calc-exercise');
+    if (!select) return;
     select.innerHTML = '';
     if (!state.exercises.length) {
       select.add(new Option('— Añade un ejercicio en Ajustes —', ''));
@@ -103,6 +106,7 @@
   function syncCalcExerciseFields() {
     const ex = UI.calc.exerciseId ? Storage.getExercise(UI.calc.exerciseId) : null;
     const badge = $('calc-mode-badge');
+    if (!badge) return;
     if (!ex) {
       $('calc-pr').value = '';
       $('calc-unit').textContent = 'kg';
@@ -203,13 +207,13 @@
   }
 
   // ═══════════════════════════════════════════════════════════
-  // VISTA: TIMER
+  // TIMER (motor + UI unificada)
   // ═══════════════════════════════════════════════════════════
   const Timer = {
     isRunning: false,
     rafId: null,
     config: null,
-    phase: 'IDLE',
+    phase: 'PREP', // 'PREP' | 'WORK' | 'REST' | 'ROUND_REST' | 'COMPLETED'
     round: 1,
     rep: 1,
     remainingMs: 0,
@@ -218,58 +222,62 @@
     audioCtx: null,
     sessionSaved: false,
 
-    init(config) {
-      this.config = config;
-      this.reset();
-    },
-
-    reset() {
-      cancelAnimationFrame(this.rafId);
-      this.isRunning = false;
-      this.phase = this.config.prepSec > 0 ? 'PREP' : 'WORK';
+    initFromConfig(cfg) {
+      this.pauseInternal();
+      this.config = Object.assign({}, Storage.TIMER_DEFAULTS, cfg);
       this.round = 1;
       this.rep = 1;
-      this.remainingMs = (this.phase === 'PREP' ? this.config.prepSec : this.config.workSec) * 1000;
-      this.lastBeepSec = -1;
       this.sessionSaved = false;
+      this.lastBeepSec = -1;
+      this.phase = this.config.prepSec > 0 ? 'PREP' : 'WORK';
+      this.remainingMs = (this.phase === 'PREP' ? this.config.prepSec : this.config.workSec) * 1000;
+      this.isRunning = false;
       updateTimerUI();
     },
 
-    toggle() {
-      if (this.isRunning) this.pause();
-      else if (this.phase === 'COMPLETED') this.reset();
-      else this.start();
+    pauseInternal() {
+      this.isRunning = false;
+      if (this.rafId) cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     },
 
-    start() {
-      if (this.phase === 'COMPLETED') return;
+    toggle() {
+      if (this.isRunning) {
+        this.pauseInternal();
+        updateTimerUI();
+        return;
+      }
+      if (this.phase === 'COMPLETED') {
+        this.initFromConfig(this.config);
+        return;
+      }
+      if (!this.config) this.initFromConfig(Storage.TIMER_DEFAULTS);
       this.isRunning = true;
       this.targetEndTime = performance.now() + this.remainingMs;
       this.rafId = requestAnimationFrame(this._loop.bind(this));
-      $('t-toggle').textContent = 'Pausar';
+      updateTimerUI();
     },
 
-    pause() {
-      this.isRunning = false;
-      cancelAnimationFrame(this.rafId);
-      $('t-toggle').textContent = 'Continuar';
+    reset() {
+      if (!this.config) this.initFromConfig(Storage.TIMER_DEFAULTS);
+      else this.initFromConfig(this.config);
     },
 
     _loop(now) {
-  if (!this.isRunning || this.phase === 'IDLE') {
-    this.isRunning = false;
-    cancelAnimationFrame(this.rafId);
-    return;
-  }
-  this.remainingMs = this.targetEndTime - now;
       if (!this.isRunning) return;
+      if (this.phase === 'IDLE' || this.phase === 'COMPLETED') {
+        this.pauseInternal();
+        updateTimerUI();
+        return;
+      }
+
       this.remainingMs = this.targetEndTime - now;
 
       if (this.remainingMs <= 0) {
         this.remainingMs = 0;
         this._beep(880, 0.3);
         this._nextPhase();
-        if (this.isRunning) {
+        if (this.isRunning && this.phase !== 'COMPLETED') {
           this.targetEndTime = performance.now() + this.remainingMs;
           this.rafId = requestAnimationFrame(this._loop.bind(this));
         }
@@ -301,7 +309,7 @@
           this.remainingMs = c.restBetweenRoundsSec * 1000;
         } else {
           this.phase = 'COMPLETED';
-          this.isRunning = false;
+          this.pauseInternal();
           this._saveSession();
         }
       } else if (this.phase === 'REST') {
@@ -357,17 +365,20 @@
     const step = state.settings.secondsSelector === 'steps5' ? 5 : 1;
 
     const prep = $('t-prep');
+    if (!prep) return;
     prep.innerHTML = '';
     for (let i = 0; i <= 120; i += step) prep.add(new Option(i + 's', i));
 
     ['t-work-m', 't-rest-m', 't-rround-m'].forEach(id => {
       const sel = $(id);
+      if (!sel) return;
       sel.innerHTML = '';
       for (let i = 0; i <= 60; i++) sel.add(new Option(i + 'm', i));
     });
 
     ['t-work-s', 't-rest-s', 't-rround-s'].forEach(id => {
       const sel = $(id);
+      if (!sel) return;
       sel.innerHTML = '';
       for (let i = 0; i <= 59; i += step) sel.add(new Option(i + 's', i));
     });
@@ -389,6 +400,7 @@
 
   function writeTimerConfigToForm(cfg) {
     const c = Object.assign({}, Storage.TIMER_DEFAULTS, cfg);
+    if (!$('t-prep')) return;
     $('t-prep').value = c.prepSec;
     $('t-work-m').value = Math.floor(c.workSec / 60);
     $('t-work-s').value = c.workSec % 60;
@@ -402,32 +414,50 @@
   }
 
   function updateTimerSummary() {
+    if (!$('t-summary')) return;
     const cfg = readTimerConfigFromForm();
     const total = Storage.timerTotalSec(cfg);
     $('t-summary').textContent = `Duración total estimada: ${formatDuration(total)}`;
   }
 
-  function renderTimerConfig() {
-  // Si hay un timer activo o completado, NO mostrar configuración:
-  // volver a la pantalla del timer y refrescar UI.
-  if (Timer.config && Timer.phase !== 'IDLE') {
-    $('timer-config-section').hidden = true;
-    $('timer-display-section').hidden = false;
-    updateTimerUI();
-    return;
+  function renderTimerView() {
+    // Inicializa el motor solo la primera vez
+    if (!Timer.config) {
+      populateTimeSelects();
+      const lastSessions = Storage.getSessions({ type: 'timer', limit: 1 });
+      const cfg = lastSessions.length && lastSessions[0].timerConfig
+        ? lastSessions[0].timerConfig
+        : Storage.TIMER_DEFAULTS;
+      writeTimerConfigToForm(cfg);
+      Timer.initFromConfig(cfg);
+    } else {
+      updateTimerUI();
+    }
+    // Panel de configuración según estado UI
+    $('timer-config-section').hidden = !UI.timerConfigOpen;
   }
 
-  populateTimeSelects();
-  const lastSessions = Storage.getSessions({ type: 'timer', limit: 1 });
-  const cfg = lastSessions.length && lastSessions[0].timerConfig
-    ? lastSessions[0].timerConfig
-    : Storage.TIMER_DEFAULTS;
-  writeTimerConfigToForm(cfg);
+  function toggleTimerConfigPanel(force) {
+    UI.timerConfigOpen = typeof force === 'boolean' ? force : !UI.timerConfigOpen;
+    $('timer-config-section').hidden = !UI.timerConfigOpen;
+    if (UI.timerConfigOpen) {
+      populateTimeSelects();
+      if (Timer.config) writeTimerConfigToForm(Timer.config);
+    }
+  }
 
-  $('timer-config-section').hidden = false;
-  $('timer-display-section').hidden = true;
-  Timer.phase = 'IDLE';
-}
+  function applyTimerConfigFromForm() {
+    const cfg = readTimerConfigFromForm();
+    const check = Storage.validateTimerConfig(cfg);
+    if (!check.ok) {
+      alert('Configuración inválida:\n' + check.errors.join('\n'));
+      return;
+    }
+    Timer.initFromConfig(check.value);
+    UI.timerConfigOpen = false;
+    $('timer-config-section').hidden = true;
+    flash('Timer preparado');
+  }
 
   function updateTimerUI() {
     const st = Storage.getState();
@@ -465,45 +495,31 @@
     } else if (Timer.phase === 'COMPLETED') {
       status.textContent = '¡Completado!';
       container.classList.add('bg-idle');
-      $('t-toggle').textContent = 'Nueva sesión';
     } else {
       status.textContent = 'Listo';
       container.classList.add('bg-idle');
     }
 
+    const toggleBtn = $('t-toggle');
+    if (Timer.phase === 'COMPLETED') toggleBtn.textContent = 'Nueva sesión';
+    else if (Timer.isRunning) toggleBtn.textContent = 'Pausar';
+    else toggleBtn.textContent = 'Iniciar';
+
     if (Timer.config) {
       $('t-meta').textContent =
-        `Ronda ${Timer.round}/${Timer.config.rounds} · Rep ${Timer.rep}/${Timer.config.reps}`;
+        `Ronda: ${Timer.round}/${Timer.config.rounds} | Rep: ${Timer.rep}/${Timer.config.reps}`;
     }
 
     if (st.settings.forceLandscape) document.body.classList.add('force-landscape');
     else document.body.classList.remove('force-landscape');
   }
 
-  function startTimerFromForm() {
-    const cfg = readTimerConfigFromForm();
-    const check = Storage.validateTimerConfig(cfg);
-    if (!check.ok) {
-      alert('Configuración inválida:\n' + check.errors.join('\n'));
-      return;
-    }
-    Timer.init(check.value);
-    $('timer-config-section').hidden = true;
-    $('timer-display-section').hidden = false;
-    Timer.start();
-  }
-
-  function backToTimerConfig() {
-  Timer.pause();
-  Timer.phase = 'IDLE';
-  renderTimerConfig();
-}
-
   // ═══════════════════════════════════════════════════════════
-  // VISTA: HISTORIAL
+  // HISTORIAL
   // ═══════════════════════════════════════════════════════════
   function renderHistory() {
     const container = $('history-list');
+    if (!container) return;
     container.innerHTML = '';
 
     const opts = {};
@@ -549,56 +565,54 @@
   }
 
   // ═══════════════════════════════════════════════════════════
-  // VISTA: AJUSTES (Perfil + Ejercicios/PRs + Timer + Backup)
+  // AJUSTES / PERFIL / EJERCICIOS
   // ═══════════════════════════════════════════════════════════
   function renderSettings() {
     const st = Storage.getState();
 
-    // Perfil
-    $('s-bodyweight').value = st.userProfile.bodyWeight;
-    $('s-unit').value = st.userProfile.unit || 'kg';
+    if ($('s-bodyweight')) $('s-bodyweight').value = st.userProfile.bodyWeight;
+    if ($('s-unit')) $('s-unit').value = st.userProfile.unit || 'kg';
+    if ($('s-show-ms')) $('s-show-ms').checked = !!st.settings.showMilliseconds;
+    if ($('s-seconds-selector')) $('s-seconds-selector').value = st.settings.secondsSelector;
+    if ($('s-force-landscape')) $('s-force-landscape').checked = !!st.settings.forceLandscape;
+    if ($('s-rounding')) $('s-rounding').value = String(st.settings.rounding);
 
-    // Timer settings
-    $('s-show-ms').checked = !!st.settings.showMilliseconds;
-    $('s-seconds-selector').value = st.settings.secondsSelector;
-    $('s-force-landscape').checked = !!st.settings.forceLandscape;
-    $('s-rounding').value = String(st.settings.rounding);
-
-    // Editor de ejercicios y PRs
     const list = $('settings-exercises');
-    list.innerHTML = '';
-
-    st.exercises.forEach(ex => {
-      const row = document.createElement('div');
-      row.className = 'exercise-edit-row';
-      row.dataset.id = ex.id;
-      row.innerHTML = `
-        <div class="row-top">
-          <input type="text" class="field ex-name" value="${escapeHtml(ex.name)}" maxlength="60">
-        </div>
-        <div class="row-bottom">
-          <select class="field ex-mode">
-            <option value="absolute"${ex.loadMode === 'absolute' ? ' selected' : ''}>Absoluto</option>
-            <option value="bodyweight_plus"${ex.loadMode === 'bodyweight_plus' ? ' selected' : ''}>BW + lastre</option>
-          </select>
-          <div class="inline-field">
-            <input type="number" class="field ex-pr" value="${ex.pr}" min="0" step="0.5">
-            <span class="unit-tag">${escapeHtml(ex.unit || st.userProfile.unit || 'kg')}</span>
+    if (list) {
+      list.innerHTML = '';
+      st.exercises.forEach(ex => {
+        const row = document.createElement('div');
+        row.className = 'exercise-edit-row';
+        row.dataset.id = ex.id;
+        row.innerHTML = `
+          <div class="row-top">
+            <input type="text" class="field ex-name" value="${escapeHtml(ex.name)}" maxlength="60">
           </div>
-          <div class="exercise-actions">
-            <button type="button" class="btn-mini primary save-ex" data-id="${ex.id}">💾</button>
-            <button type="button" class="btn-mini danger del-ex" data-id="${ex.id}">🗑️</button>
+          <div class="row-bottom">
+            <select class="field ex-mode">
+              <option value="absolute"${ex.loadMode === 'absolute' ? ' selected' : ''}>Absoluto</option>
+              <option value="bodyweight_plus"${ex.loadMode === 'bodyweight_plus' ? ' selected' : ''}>BW + lastre</option>
+            </select>
+            <div class="inline-field">
+              <input type="number" class="field ex-pr" value="${ex.pr}" min="0" step="0.5">
+              <span class="unit-tag">${escapeHtml(ex.unit || st.userProfile.unit || 'kg')}</span>
+            </div>
+            <div class="exercise-actions">
+              <button type="button" class="btn-mini primary save-ex" data-id="${ex.id}">💾</button>
+              <button type="button" class="btn-mini danger del-ex" data-id="${ex.id}">🗑️</button>
+            </div>
           </div>
-        </div>
-      `;
-      list.appendChild(row);
-    });
+        `;
+        list.appendChild(row);
+      });
+    }
 
-    // Unidad del formulario de "nuevo ejercicio"
-    const newUnitTag = document.querySelector('#new-ex-pr + .unit-tag');
-    if (newUnitTag) newUnitTag.textContent = st.userProfile.unit || 'kg';
+    const newUnit = $('new-ex-unit');
+    if (newUnit) newUnit.textContent = st.userProfile.unit || 'kg';
 
-    $('s-lastupdated').textContent = 'Última actualización: ' + formatDate(st.lastUpdated);
+    if ($('s-lastupdated')) {
+      $('s-lastupdated').textContent = 'Última actualización: ' + formatDate(st.lastUpdated);
+    }
   }
 
   function saveExerciseRow(id) {
@@ -637,7 +651,9 @@
   }
 
   function addNewExercise() {
-    const name = $('new-ex-name').value.trim();
+    const nameEl = $('new-ex-name');
+    if (!nameEl) return;
+    const name = nameEl.value.trim();
     const loadMode = $('new-ex-mode').value;
     const pr = parseFloat($('new-ex-pr').value) || 0;
     const unit = Storage.getState().userProfile.unit || 'kg';
@@ -720,41 +736,41 @@
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
 
-    // Banner demo
-    $('demo-go-settings').addEventListener('click', () => switchView('settings'));
-    $('demo-dismiss').addEventListener('click', () => {
+    if ($('demo-go-settings')) $('demo-go-settings').addEventListener('click', () => switchView('settings'));
+    if ($('demo-dismiss')) $('demo-dismiss').addEventListener('click', () => {
       try { Storage.updateSettings({ hideDemoBanner: true }); } catch (e) {}
       renderDemoBanner();
     });
 
     // Calculadora
-    $('calc-exercise').addEventListener('change', () => {
+    if ($('calc-exercise')) $('calc-exercise').addEventListener('change', () => {
       UI.calc.exerciseId = $('calc-exercise').value;
       syncCalcExerciseFields();
       updateCalcResult();
     });
-    $('calc-pr').addEventListener('change', () => {
+    if ($('calc-pr')) $('calc-pr').addEventListener('change', () => {
       saveCalcPR();
       updateCalcResult();
     });
-    $('calc-percent').addEventListener('input', updateCalcResult);
+    if ($('calc-percent')) $('calc-percent').addEventListener('input', updateCalcResult);
     document.querySelectorAll('.quick-btns button').forEach(btn => {
       btn.addEventListener('click', () => {
         $('calc-percent').value = btn.dataset.pct;
         updateCalcResult();
       });
     });
-    $('calc-save').addEventListener('click', saveCalcSession);
+    if ($('calc-save')) $('calc-save').addEventListener('click', saveCalcSession);
 
     // Timer
     ['t-prep', 't-work-m', 't-work-s', 't-rest-m', 't-rest-s',
      't-rround-m', 't-rround-s', 't-reps', 't-rounds'].forEach(id => {
-      $(id).addEventListener('change', updateTimerSummary);
+      if ($(id)) $(id).addEventListener('change', updateTimerSummary);
     });
-    $('t-start').addEventListener('click', startTimerFromForm);
-    $('t-toggle').addEventListener('click', () => Timer.toggle());
-    $('t-reset').addEventListener('click', () => Timer.reset());
-    $('t-back').addEventListener('click', backToTimerConfig);
+    if ($('t-toggle')) $('t-toggle').addEventListener('click', () => Timer.toggle());
+    if ($('t-reset')) $('t-reset').addEventListener('click', () => Timer.reset());
+    if ($('t-config-toggle')) $('t-config-toggle').addEventListener('click', () => toggleTimerConfigPanel());
+    if ($('t-apply-config')) $('t-apply-config').addEventListener('click', applyTimerConfigFromForm);
+    if ($('t-close-config')) $('t-close-config').addEventListener('click', () => toggleTimerConfigPanel(false));
 
     // Historial
     document.querySelectorAll('.filter-btn').forEach(btn => {
@@ -766,8 +782,8 @@
       });
     });
 
-    // Ajustes: Perfil
-    $('s-bodyweight').addEventListener('change', e => {
+    // Ajustes
+    if ($('s-bodyweight')) $('s-bodyweight').addEventListener('change', e => {
       const v = parseFloat(e.target.value);
       if (!isNaN(v) && v > 0) {
         Storage.updateBodyWeight(v);
@@ -775,46 +791,42 @@
         if (UI.view === 'calculator') updateCalcResult();
       }
     });
-    $('s-unit').addEventListener('change', e => {
+    if ($('s-unit')) $('s-unit').addEventListener('change', e => {
       const st = Storage.getState();
       st.userProfile.unit = e.target.value;
       Storage.saveState(st);
       flash('Unidad actualizada');
     });
-
-    // Ajustes: Timer
-    $('s-show-ms').addEventListener('change', e => {
+    if ($('s-show-ms')) $('s-show-ms').addEventListener('change', e => {
       Storage.updateSettings({ showMilliseconds: e.target.checked });
     });
-    $('s-seconds-selector').addEventListener('change', e => {
+    if ($('s-seconds-selector')) $('s-seconds-selector').addEventListener('change', e => {
       Storage.updateSettings({ secondsSelector: e.target.value });
     });
-    $('s-force-landscape').addEventListener('change', e => {
+    if ($('s-force-landscape')) $('s-force-landscape').addEventListener('change', e => {
       Storage.updateSettings({ forceLandscape: e.target.checked });
       updateTimerUI();
     });
-    $('s-rounding').addEventListener('change', e => {
+    if ($('s-rounding')) $('s-rounding').addEventListener('change', e => {
       Storage.updateSettings({ rounding: parseFloat(e.target.value) });
     });
 
-    // Ajustes: Ejercicios y PRs
-    $('settings-exercises').addEventListener('click', e => {
+    if ($('settings-exercises')) $('settings-exercises').addEventListener('click', e => {
       const saveBtn = e.target.closest('.save-ex');
       const delBtn = e.target.closest('.del-ex');
       if (saveBtn) saveExerciseRow(saveBtn.dataset.id);
       if (delBtn) deleteExerciseRow(delBtn.dataset.id);
     });
-    $('s-add-exercise').addEventListener('click', addNewExercise);
-    $('s-zero-prs').addEventListener('click', zeroAllPRs);
+    if ($('s-add-exercise')) $('s-add-exercise').addEventListener('click', addNewExercise);
+    if ($('s-zero-prs')) $('s-zero-prs').addEventListener('click', zeroAllPRs);
 
-    // Backup
-    $('s-export').addEventListener('click', exportBackup);
-    $('s-import-btn').addEventListener('click', () => $('s-import-file').click());
-    $('s-import-file').addEventListener('change', e => {
+    if ($('s-export')) $('s-export').addEventListener('click', exportBackup);
+    if ($('s-import-btn')) $('s-import-btn').addEventListener('click', () => $('s-import-file').click());
+    if ($('s-import-file')) $('s-import-file').addEventListener('change', e => {
       if (e.target.files[0]) importBackup(e.target.files[0]);
       e.target.value = '';
     });
-    $('s-reset').addEventListener('click', resetAllData);
+    if ($('s-reset')) $('s-reset').addEventListener('click', resetAllData);
   }
 
   // ═══════════════════════════════════════════════════════════
@@ -824,21 +836,12 @@
     bindEvents();
 
     Storage.subscribe(() => {
-      if (UI.view === 'calculator') { renderCalculator(); }
-      if (UI.view === 'history')    { renderHistory(); }
-      if (UI.view === 'settings')   { renderSettings(); }
+      if (UI.view === 'calculator') renderCalculator();
+      if (UI.view === 'history')    renderHistory();
+      if (UI.view === 'settings')   renderSettings();
     });
 
     switchView('calculator');
-
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('sw.js').catch(err => {
-        console.warn('[sw] no registrado', err);
-      });
-    }
-
-    console.log('%c[MVP] Storage OK · schemaVersion:', 'color:#818cf8',
-      Storage.getState().schemaVersion);
   }
 
   document.addEventListener('DOMContentLoaded', init);

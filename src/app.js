@@ -256,6 +256,12 @@
     },
 
     _loop(now) {
+  if (!this.isRunning || this.phase === 'IDLE') {
+    this.isRunning = false;
+    cancelAnimationFrame(this.rafId);
+    return;
+  }
+  this.remainingMs = this.targetEndTime - now;
       if (!this.isRunning) return;
       this.remainingMs = this.targetEndTime - now;
 
@@ -279,6 +285,7 @@
     },
 
     _nextPhase() {
+      if (this.phase === 'IDLE' || this.phase === 'COMPLETED') return;
       const c = this.config;
       this.lastBeepSec = -1;
 
@@ -401,17 +408,26 @@
   }
 
   function renderTimerConfig() {
-    populateTimeSelects();
-    const lastSessions = Storage.getSessions({ type: 'timer', limit: 1 });
-    const cfg = lastSessions.length && lastSessions[0].timerConfig
-      ? lastSessions[0].timerConfig
-      : Storage.TIMER_DEFAULTS;
-    writeTimerConfigToForm(cfg);
-
-    $('timer-config-section').hidden = false;
-    $('timer-display-section').hidden = true;
-    Timer.phase = 'IDLE';
+  // Si hay un timer activo o completado, NO mostrar configuración:
+  // volver a la pantalla del timer y refrescar UI.
+  if (Timer.config && Timer.phase !== 'IDLE') {
+    $('timer-config-section').hidden = true;
+    $('timer-display-section').hidden = false;
+    updateTimerUI();
+    return;
   }
+
+  populateTimeSelects();
+  const lastSessions = Storage.getSessions({ type: 'timer', limit: 1 });
+  const cfg = lastSessions.length && lastSessions[0].timerConfig
+    ? lastSessions[0].timerConfig
+    : Storage.TIMER_DEFAULTS;
+  writeTimerConfigToForm(cfg);
+
+  $('timer-config-section').hidden = false;
+  $('timer-display-section').hidden = true;
+  Timer.phase = 'IDLE';
+}
 
   function updateTimerUI() {
     const st = Storage.getState();
@@ -478,11 +494,10 @@
   }
 
   function backToTimerConfig() {
-    Timer.pause();
-    $('timer-config-section').hidden = false;
-    $('timer-display-section').hidden = true;
-    renderTimerConfig();
-  }
+  Timer.pause();
+  Timer.phase = 'IDLE';
+  renderTimerConfig();
+}
 
   // ═══════════════════════════════════════════════════════════
   // VISTA: HISTORIAL
